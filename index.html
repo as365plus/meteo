@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>EYSA alternate minima</title>
+<meta name="claude:search" content="An alternate aerodrome weather minima checker for Šiauliai EYSA. A pilot pastes METAR and TAF text, sets departure and return times for an out-and-back flight or picks a one-way leg, and sees which nearby airports meet alternate planning minima, with limiting ceiling and visibility and an hourly strip. Green header, one compact row per airport that opens for detail. Also known as a TAF checker, destination alternate planner or weather minima calculator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#071714);--ink:light-dark(#10201d,#e8f1ee);--dim:light-dark(#50625e,#9db3ad);--line:light-dark(#cfdad7,#24403a);--soft:light-dark(#f1f6f4,#0e2420);--ok:light-dark(#00704a,#5fdca6);--mid:light-dark(#8a5a00,#f2c14e);--bad:light-dark(#b8321f,#ff8d7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0}
+.band{padding:24px max(16px,calc((100% - 1000px)/2))}
+input,textarea,select,button{font:inherit;color:inherit}
+input,textarea,select{font-size:16px;background:var(--bg);border:1px solid var(--dim);border-radius:6px;padding:9px;width:100%;min-height:44px}
+button{min-height:44px;border:1px solid currentColor;border-radius:6px;background:none;padding:8px 14px;font-weight:600;cursor:pointer}
+:focus-visible{outline:3px solid #ff6f59;outline-offset:2px}
+label{font-size:14px;font-weight:500}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:#00463c;color:#fff}header h1{font-size:34px}
+header p{margin:8px 0 16px;color:#e6f5c8}
+.set.two{grid-template-columns:repeat(2,minmax(0,1fr))}#sum{white-space:pre-line}.set .w{grid-column:1/-1}.set{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.set input,.set select{background:#fff;color:#10201d;border:0;color-scheme:light}
+</style>
+<header class="band">
+<h1>Alternates for EYSA</h1>
+<p id="sum" aria-live="polite"></p>
+<div class="set">
+<label class="w">Flight<select id="plan"></select></label>
+<label><span id="tl"></span><input id="eta" inputmode="numeric" maxlength="5" placeholder="2000"></label>
+<label id="rl">Return EYSA, UTC<input id="ret" inputmode="numeric" maxlength="5" placeholder="2200"></label>
+<label>Speed, kt GS<input id="gs" type="number" min="40" max="200"></label>
+<label>Category<select id="cat"><option value="0">A</option><option value="1">B</option></select></label>
+</div><p id="age" style="margin:14px 0 0;font-size:14px"></p></header>
+<style>
+#list details{border-bottom:1px solid var(--line)}#list summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:16px 0;list-style:none}#list summary::-webkit-details-marker{display:none}
+#list h2{font-size:20px}#list h2 span{font:400 16px Inter,sans-serif;color:var(--dim)}
+.v{font-weight:600;text-align:right}.ok{color:var(--ok)}.mid{color:var(--mid)}.bad{color:var(--bad)}.na{color:var(--dim)}
+.sub{font-size:14px;color:var(--dim)}.sub:last-child{text-align:right}
+.strip{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;font-size:13px;text-align:center}
+.strip i{display:block;height:20px;font:700 14px/20px Inter,sans-serif;color:var(--bg)}.strip .ok i{background:var(--ok)}.strip .mid i{background:var(--mid)}.strip .bad i{background:var(--bad)}.strip .na i{background:var(--line);color:var(--ink)}
+.key{font-size:14px;color:var(--dim);margin:0}
+summary{cursor:pointer;min-height:44px}.key{margin-bottom:12px!important}
+.fold{border-bottom:1px solid var(--line)}.fold>summary{padding:14px 0;font-weight:600}.fold>div{padding-bottom:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;background:var(--soft);padding:12px;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 6px 6px 0;border-top:1px solid var(--line)}td input{padding:6px;width:72px}
+</style>
+<main class="band">
+<div id="list"></div>
+</main>
+<style>.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}#raw{height:200px;font-size:14px;font-family:ui-monospace,monospace}a{color:var(--ok)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.chk{display:flex;flex-wrap:wrap;gap:4px 18px;margin:12px 0}.chk label{display:flex;align-items:center;gap:8px;min-height:44px}.chk input{width:20px;min-height:20px;height:20px}.rules li{margin-bottom:8px}</style>
+<section class="band rules" style="padding-top:0"><details class="fold" id="wxf"><summary>Update weather</summary><div>
+<p><a href="https://aviationweather.gov/api/data/taf?ids=EYSA,EYKA,EYPA,EYVI,EVRA,EVLA&format=raw&metar=true" target="_blank" rel="noopener">Open the latest METAR and TAF</a>, select all, copy, and paste over the text below. This page cannot fetch weather by itself.</p>
+<label for="raw">METAR and TAF</label><textarea id="raw" spellcheck="false"></textarea>
+<div class="row"><button id="clr">Clear weather</button></div></div></details>
+<details class="fold"><summary>Planning rule and approaches</summary><div>
+<div class="grid">
+<label>ILS/LPV: add to DH, ft<input id="bc" type="number" min="0"></label>
+<label>ILS/LPV: add to RVR, m<input id="bv" type="number" min="0"></label>
+<label>Other approaches: add to MDH, ft<input id="ac" type="number" min="0"></label>
+<label>Other approaches: add to RVR, m<input id="av" type="number" min="0"></label>
+<label>Max tailwind, kt<input id="tw" type="number" min="0"></label>
+<label>Approach lights<select id="lt"><option value="0">Full (FALS)</option><option value="1">None (NALS)</option></select></label>
+</div>
+<div class="chk" id="eq"></div>
+<button id="rst">Reset rule and minima</button>
+</div></details>
+<details class="fold"><summary>Data sources and limits</summary><div>
+<ul>
+<li>The default margin of 200 ft and 400 m is a starting point. It is not taken from Lithuanian Air Force regulations: set your own unit’s values.</li>
+<li>The margin applies only to destination alternates. Take-off alternates and the destination are checked against landing minima, with cloud base at or above DH or MDH.</li>
+<li>EYSA take-off minima are not checked.</li>
+<li>Lithuanian minima are from AIC A 06/26 (31 Jul 2026). Riga heights are from 2024 charts with RVR estimated from the generic EASA table. Liepāja has none loaded. Check all of them against current charts.</li>
+<li>Forecast visibility is compared directly with RVR, and cloud base with DH or MDH. During BECMG, both the old and new conditions count.</li>
+<li>NOTAMs, opening hours, PPR, lighting and navaid outages, icing and fuel are not checked. Distances are great circle, with no wind or departure routing.</li>
+</ul></div></details>
+<p class="key" style="margin-top:16px">Cross-check only. Confirm minima, NOTAMs and weather with your official briefing.</p></section>
+<script>
+{
+const $=i=>document.getElementById(i),H=36e5,esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// approach: name, type, true course, [DH A, DH B], [RVR full A,B], [RVR none A,B]
+const p=(n,t,c,h,f,o)=>({n,t,c,h:[].concat(h,h).slice(0,2),f:[].concat(f,f).slice(0,2),o:[].concat(o,o).slice(0,2)});
+const AD=[
+{id:'EYSA',nm:'Šiauliai',la:55.894,lo:23.395,a:[p('ILS 14L','ILS',148,200,550,1200),p('LOC 14L','LOC',148,380,1000,1500),p('LNAV 14L','LNAV',148,540,1500,1500),p('VOR 14L','VOR',148,390,1100,1500),p('ILS 32R','ILS',328,200,550,1200),p('LOC 32R','LOC',328,320,750,1400),p('LNAV 32R','LNAV',328,350,900,1500),p('VOR 32R','VOR',328,480,1700,2600)]},
+{id:'EYKA',nm:'Kaunas',la:54.964,lo:24.085,a:[p('ILS 08','ILS',86,[266,279],600,1300),p('LPV 08','LPV',86,[277,289],[600,650],[1300,1400]),p('LNAV/VNAV 08','LNAV/VNAV',86,[280,290],[600,650],[1300,1400]),p('LOC 08','LOC',86,400,1100,1500),p('LNAV 08','LNAV',86,400,1100,1500),p('VOR 08','VOR',86,540,1500,2100),p('NDB 08','NDB',86,400,1100,1500),p('ILS 26','ILS',266,[253,266],600,1300),p('LPV 26','LPV',266,[266,278],600,1300),p('LNAV/VNAV 26','LNAV/VNAV',266,[270,280],600,1300),p('LOC 26','LOC',266,370,1000,1500),p('LNAV 26','LNAV',266,390,1100,1500),p('VOR 26','VOR',266,390,1100,1800),p('NDB 26','NDB',266,390,1100,1500)]},
+{id:'EYPA',nm:'Palanga',la:55.973,lo:21.094,a:[p('LPV 01','LPV',10,[267,279],600,1300),p('LNAV/VNAV 01','LNAV/VNAV',10,[270,280],600,1300),p('LNAV 01','LNAV',10,400,1100,1500),p('NDB 01','NDB',10,390,1100,1500),p('ILS 19','ILS',190,[255,267],600,1300),p('LOC 19','LOC',190,380,1000,1500),p('LNAV 19','LNAV',190,390,1100,1500),p('NDB 19','NDB',190,390,1100,1500)]},
+{id:'EYVI',nm:'Vilnius',la:54.634,lo:25.286,a:[p('ILS 01','ILS',20,[224,236],550,1200),p('LPV 01','LPV',20,[329,341],[800,900],1500),p('LNAV/VNAV 01','LNAV/VNAV',20,[330,350],[800,900],1500),p('LOC 01','LOC',20,380,1000,1500),p('LNAV 01','LNAV',20,450,1400,1500),p('VOR 01','VOR',20,470,1500,2100),p('ILS 19','ILS',200,[268,281],[600,650],[1300,1400]),p('LPV 19','LPV',200,[286,298],650,1400),p('LNAV/VNAV 19','LNAV/VNAV',200,[290,300],650,1400),p('LOC 19','LOC',200,400,1000,1500),p('LNAV 19','LNAV',200,420,1200,1500),p('VOR 19','VOR',200,540,1500,2100)]},
+{id:'EVRA',nm:'Riga',la:56.924,lo:23.971,a:[p('ILS 18','ILS',185,200,550,1200),p('LOC 18','LOC',185,380,1100,1800),p('ILS 36','ILS',5,200,550,1200),p('LOC 36','LOC',5,360,900,1600)]},
+{id:'EVLA',nm:'Liepāja',la:56.518,lo:21.097,a:[p('ILS 24','ILS',250,null,null,null)]}];
+const EQ=['ILS','LPV','LNAV/VNAV','LNAV','LOC','VOR','NDB'];
+const SNAP=`METAR EYSA 171950Z 24012KT 8000 OVC007 04/03 Q1011 NOSIG
+TAF EYSA 171725Z 1718/1803 23012KT 5000 BR OVC005 TEMPO 1718/1721 OVC010 TEMPO 1800/1803 3000 -DZ OVC002
+METAR EYVI 171950Z 21012KT 2900 BR OVC003 02/02 Q1014 NOSIG
+TAF EYVI 171722Z 1718/1818 21010KT 5000 BR OVC005 TEMPO 1718/1803 1500 OVC002 PROB30 TEMPO 1718/1803 0800 FG TEMPO 1803/1809 1500 -DZ OVC002 PROB30 TEMPO 1803/1809 0600 FG VV002 BECMG 1811/1813 OVC002
+METAR EVLA 171920Z AUTO 23009KT 9999 -RA OVC010/// 06/05 Q1009
+TAF EVLA 171719Z 1718/1818 22010KT 9000 OVC010 TEMPO 1718/1801 3000 -RA BR OVC004 BECMG 1723/1801 VRB02KT BECMG 1802/1804 BKN015 TEMPO 1804/1818 3000 BR BKN004
+METAR EYKA 171950Z 23009KT 4900 BR OVC010 04/03 Q1013
+TAF EYKA 171714Z 1718/1818 22008KT 5000 BR OVC005 TEMPO 1718/1806 3000 OVC010 PROB30 TEMPO 1721/1804 1500 SCT005 BKN015 TEMPO 1806/1812 3000 -DZ BECMG 1812/1814 OVC002 TEMPO 1814/1818 1500
+METAR EVRA 171950Z 21008KT 9999 OVC012 05/04 Q1010 BECMG OVC009
+TAF EVRA 171707Z 1718/1818 20007KT 8000 OVC010 BECMG 1718/1720 OVC006 TEMPO 1720/1724 1500 -RA BR OVC002 TEMPO 1800/1808 0600 FG BKN001 TEMPO 1808/1815 BKN010
+METAR EYPA 171950Z 23005KT 180V290 9999 -RA OVC013 06/05 Q1010
+TAF EYPA 171703Z 1718/1818 24005KT 9000 OVC010 BECMG 1718/1720 5000 RA OVC005 TEMPO 1720/1803 3000 DZ PROB30 TEMPO 1722/1803 OVC002 BECMG 1803/1805 BR BKN015 TEMPO 1805/1813 1500 PROB40 TEMPO 1805/1813 0400 FG VV002 BECMG 1815/1817 12010KT OVC005`;
+const DEF={plan:'base',bc:200,bv:400,ac:200,av:400,tw:10,lt:'0',cat:'0',gs:135,eq:['ILS','LNAV','LOC','VOR'],min:{},raw:SNAP};
+let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.eysaAlt||'{}')}}catch(e){}
+if(!S.v2){S.plan='base';S.v2=1}
+const save=()=>{try{localStorage.eysaAlt=JSON.stringify(S)}catch(e){}};
+
+/*PARSER*/
+const day=(d,h,m,ref)=>{const r=new Date(ref);let b=null;for(const k of[-1,0,1]){const mo=new Date(Date.UTC(r.getUTCFullYear(),r.getUTCMonth()+k,1));if(d>new Date(Date.UTC(mo.getUTCFullYear(),mo.getUTCMonth()+1,0)).getUTCDate())continue;const t=Date.UTC(mo.getUTCFullYear(),mo.getUTCMonth(),d,h,m);if(b===null||Math.abs(t-ref)<Math.abs(b-ref))b=t}return b};
+// returns only the elements a group states. ceil: ft, Infinity = none, null = unreadable
+const wx=tk=>{const o={};let cl=[],seen=false;for(const t of tk){let m;
+if(m=t.match(/^(VRB|\d{3})P?(\d{2,3})(?:GP?(\d{2,3}))?(KT|MPS)$/)){const k=m[4]=='MPS'?1.944:1;o.wind={d:m[1]=='VRB'?null:+m[1],s:Math.max(+m[2],+(m[3]||0))*k}}
+else if(t=='CAVOK'){o.vis=9999;cl=[];seen=true}
+else if(m=t.match(/^(\d{4})(NDV|[NSEW]{1,2})?$/))o.vis=Math.min(o.vis??9999,+m[1]);
+else if(t=='////')o.vis=null;
+else if(/^(NSC|NCD|SKC|CLR|NSW)$/.test(t)){if(t!='NSW')seen=true}
+else if(m=t.match(/^(FEW|SCT|BKN|OVC|VV)(\d{3}|\/\/\/)/)){seen=true;if(/BKN|OVC|VV/.test(m[1]))cl.push(m[2]=='///'?null:+m[2]*100)}
+else if(/^\/{6,}/.test(t)){seen=true;cl.push(null)}}
+if(seen)o.ceil=cl.includes(null)?null:cl.length?Math.min(...cl):Infinity;return o};
+const parse=(txt,now)=>{const s=txt.toUpperCase().replace(/[=\s]+/g,' '),re=/\b([A-Z]{4}) (\d{2})(\d{2})(\d{2})Z/g,hit=[...s.matchAll(re)],out={};
+hit.forEach((m,i)=>{const raw=s.slice(m.index,hit[i+1]?.index).replace(/( (TAF|METAR|SPECI|AMD|COR))+ *$/,'').trim(),tk=raw.split(' ').slice(2),at=day(+m[2],+m[3],+m[4],now),a=out[m[1]]??={};
+const per=x=>{const q=x?.match(/^(\d\d)(\d\d)\/(\d\d)(\d\d)$/);return q&&[day(+q[1],+q[2],0,at),day(+q[3],+q[4],0,at)]};
+if(tk[0]==='COR'||tk[0]==='AMD')tk.shift();const val=per(tk[0]);
+if(!val&&tk[0]!=='NIL'){if(a.metar&&a.metar.at>at)return;const e=tk.findIndex(t=>/^(NOSIG|TEMPO|BECMG|RMK)$/.test(t));a.metar={raw,at,...wx(e<0?tk:tk.slice(0,e))};return}
+if(a.taf&&a.taf.at>at)return;if(!val||tk.includes('CNL')){a.taf={raw,at,bad:true};return}
+const g=[{k:'BASE',t:[]}];let bad=false;for(let j=1;j<tk.length;j++){const t=tk[j];let f;
+if(f=t.match(/^FM(\d\d)(\d\d)(\d\d)$/))g.push({k:'FM',p:[day(+f[1],+f[2],+f[3],at),val[1]],t:[]});
+else if(/^(BECMG|TEMPO|PROB\d\d)$/.test(t)){const k=t=='BECMG'?t:'TEMPO';if(/^PROB/.test(t)&&tk[j+1]=='TEMPO')j++;const q=per(tk[j+1]);if(q)j++;else bad=true;g.push({k,p:q||val,t:[]})}
+else if(t=='RMK')break;else g.at(-1).t.push(t)}
+let cur={ceil:Infinity,vis:null,...wx(g[0].t)},from=val[0];const segs=[],tmp=[];
+for(const x of g.slice(1)){const w=wx(x.t);if(x.k=='TEMPO'){tmp.push({f:x.p[0],t:x.p[1],w});continue}
+segs.push({f:from,t:x.k=='FM'?x.p[0]:x.p[1],w:cur});cur=x.k=='FM'?{ceil:Infinity,vis:null,...w}:{...cur,...w};from=x.p[0]}
+segs.push({f:from,t:val[1],w:cur});a.taf={raw,at,val,segs,tmp,bad}});return out};
+// conditions touching a..b : [{w,tmp}] or null if not covered
+const during=(taf,a,b)=>{if(!taf||taf.bad||a<taf.val[0]||b>taf.val[1])return null;const hit=x=>x.f<b&&x.t>a,r=[];
+for(const s of taf.segs.filter(hit)){r.push({w:s.w,tmp:false});for(const t of taf.tmp.filter(hit))if(t.f<s.t&&t.t>s.f)r.push({w:{...s.w,...t.w},tmp:true})}return r};
+/*END*/
+const R=Math.PI/180,dist=(a,b)=>3440.1*Math.acos(Math.min(1,Math.sin(a.la*R)*Math.sin(b.la*R)+Math.cos(a.la*R)*Math.cos(b.la*R)*Math.cos((a.lo-b.lo)*R))),
+brg=(a,b)=>(Math.atan2(Math.sin((b.lo-a.lo)*R)*Math.cos(b.la*R),Math.cos(a.la*R)*Math.sin(b.la*R)-Math.sin(a.la*R)*Math.cos(b.la*R)*Math.cos((b.lo-a.lo)*R))/R+360)%360;
+const base=()=>AD.find(a=>a.id==S.plan)||AD[0],land=ad=>S.plan=='dep'||ad==base();
+let TO=false;
+const need=(ad,x)=>{const o=S.min[ad.id+' '+x.n]||{},c=+S.cat,dh=o.h??x.h[c],rv=o.v??(S.lt=='0'?x.f:x.o)[c],B=/ILS|LPV/.test(x.t),d=TO||land(ad);
+return{n:x.n,dh,rv,c:dh==null?null:dh+(d?0:+(B?S.bc:S.ac)),v:rv==null?null:rv+(d?0:+(B?S.bv:S.av)),x}};
+const tail=(x,w)=>!w.wind?0:w.wind.d==null?w.wind.s:-w.wind.s*Math.cos((w.wind.d-x.c)*R);
+const usable=ad=>ad.a.filter(x=>S.eq.includes(x.t)).map(x=>need(ad,x)).filter(n=>n.c!=null&&n.v!=null);
+const test=(ns,st)=>ns.find(n=>st.every(({w})=>w.ceil!=null&&w.vis!=null&&w.ceil>=n.c&&w.vis>=n.v&&tail(n.x,w)<=+S.tw));
+const check=(ad,taf,eta)=>{const st=during(taf,eta-H,eta+H),ns=usable(ad).sort((a,b)=>a.c-b.c||a.v-b.v);
+if(!ns.length)return{s:'na',m:'Minima not set',st};if(!st)return{s:'na',m:taf?.bad?'TAF not readable':taf?'TAF does not cover arrival':'No TAF',st};
+const pv=st.filter(x=>!x.tmp);if(st.some(x=>x.w.ceil===null||x.w.vis==null))return{s:'na',m:'Cloud or visibility missing',st};
+let n=test(ns,st);if(n)return{s:'ok',m:'Meets minima',n,st};
+n=test(ns,pv);if(n)return{s:'mid',m:'Below in TEMPO/PROB',n,st};
+const wOK=ns.filter(q=>pv.every(({w})=>tail(q.x,w)<=+S.tw));return wOK.length?{s:'bad',m:'Below minima',n:wOK[0],st}:{s:'bad',m:'Tailwind over limit',n:ns[0],st}};
+const z=t=>{const d=new Date(t);return String(d.getUTCHours()).padStart(2,'0')+String(d.getUTCMinutes()).padStart(2,'0')+'Z'};
+const ft=c=>c===Infinity?'No ceiling':c==null?'Unknown':c+' ft',mt=v=>v==null?'Unknown':v>=9999?'10 km+':v+' m';
+const etaT=(id='eta')=>{const m=$(id).value.replace(':','').match(/^([01]?\d|2[0-3])([0-5]\d)$/);if(!m)return null;const d=new Date();let t=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),+m[1],+m[2]);const n=Date.now();if(t<n-H)t+=24*H;else if(t>n+23*H)t-=24*H;return t};
+const open=new Set();
+const draw=()=>{const now=Date.now(),W=parse(S.raw,now),rt=S.plan=='base',etd=etaT();let eta=etd;if(rt){eta=etaT('ret');if(eta&&etd&&eta<etd)eta+=24*H;if(!etd)eta=null}
+$('eta').setAttribute('aria-invalid',!etd);$('ret').setAttribute('aria-invalid',rt&&!eta);$('rl').hidden=!rt;document.querySelector('.set').classList.toggle('two',rt);
+const B0=base(),dep=S.plan!='arr'&&!rt,leg=dist(AD[0],B0)/S.gs*H;$('tl').textContent=(dep||rt?'ETD':'ETA')+' EYSA, UTC';
+if(!eta||!(+S.gs>0)){$('sum').textContent=eta?'Enter a ground speed.':'Enter the time as four digits, for example 2000.';$('list').innerHTML='';return}
+const rows=AD.map(ad=>{const d=dist(B0,ad),dt=leg+d/S.gs*H;return{ad,d,dt,r:check(ad,W[ad.id]?.taf,eta+dt)}}).sort((a,b)=>a.d-b.d);
+const alt=rows.filter(x=>x.ad!=B0),kind=S.plan=='dep'?'take-off alternate':'destination alternate',ok=alt.filter(x=>x.r.s=='ok').map(x=>x.ad.id);
+let pre='';const tof={};if(rt){TO=true;AD.forEach(ad=>tof[ad.id]=check(ad,W[ad.id]?.taf,etd+dist(AD[0],ad)/S.gs*H));TO=false;
+const g=rows.slice(1).filter(x=>tof[x.ad.id].s=='ok').map(x=>x.ad.id);pre='Departure '+z(etd)+': '+(g.length?'take-off alternates '+g.join(', '):'no take-off alternate meets minima')+'.\n'}
+$('sum').textContent=rt?pre+'Return '+z(eta)+': '+(ok.length?'alternates '+ok.join(', '):'no alternate meets minima')+'.'+(rows[0].r.s=='ok'?'':' EYSA: '+rows[0].r.m+'.'):(ok.length?ok.join(ok.length>2?', ':' and ')+(ok.length>1?' meet':' meets')+' '+kind+' minima':'No airport meets '+kind+' minima')+', '+(dep?'departing':'arriving')+' EYSA '+z(eta)+'.'+(rows[0].r.s=='ok'?'':' '+(S.plan=='dep'?'Return to EYSA':'Destination '+B0.id)+': '+rows[0].r.m.replace(/^[A-Z](?=[a-z])/,c=>c.toLowerCase())+'.');
+$('list').innerHTML=rows.map(({ad,d,dt,r},i)=>{const w=W[ad.id]||{},a=eta+dt,lo=k=>{const v=r.st?.map(x=>x.w[k]);return!v||v.some(q=>q==null)?null:Math.min(...v)},pl=k=>{const v=r.st?.filter(x=>!x.tmp).map(x=>x.w[k]);return!v||v.some(q=>q==null)?null:Math.min(...v)};
+const h0=Math.floor(eta/H)*H,cell=[...Array(12)].map((_,j)=>{const q=check(ad,w.taf,h0+j*H+dt);return`<span class="${q.s}" title="${z(h0+j*H)} ${q.m}"><i>${{ok:'✓',mid:'~',bad:'×',na:'?'}[q.s]}</i>${String(new Date(h0+j*H).getUTCHours()).padStart(2,'0')}</span>`}).join('');
+const cv=(c,v)=>ft(c)+' / '+mt(v),a1=[lo('ceil'),lo('vis')],b1=[pl('ceil'),pl('vis')];
+return`<details data-k="${ad.id}" ${open.has(ad.id)?'open':''}><summary><h2>${ad.id} <span>${ad.nm}${i?'':S.plan=='dep'?', return':rt?', base':', destination'}</span></h2><div class="v ${r.s}">${r.m}</div><div class="sub">${r.st?'Worst '+cv(...a1):i?Math.round(d)+' NM':'&nbsp;'}</div><div class="sub">${r.n?'Needs '+r.n.c+' ft / '+r.n.v+' m':''}</div></summary>
+<p class="key">${i?`${Math.round(d)} NM, ${String(Math.round(brg(B0,ad))).padStart(3,'0')}° true from ${B0.id}, arrive ${z(a)}.`:`Landing minima, arrive ${z(a)}.`}${r.n?` ${r.s=='bad'?'Lowest approach':'Approach'}: ${r.n.n}.`:''}${r.st&&a1.join()!=b1.join()?` Prevailing ${cv(...b1)}.`:''}</p>
+${rt?`<p class="key">At departure, ${i?'as take-off alternate':'for immediate return'}: <span class="${tof[ad.id].s}">${tof[ad.id].m}</span>${tof[ad.id].n?` (needs ${tof[ad.id].n.c} ft / ${tof[ad.id].n.v} m)`:''}.</p>`:''}<div class="strip">${cell}</div><p class="key">By EYSA ${dep?'departure':rt?'return':'arrival'} hour, UTC. Arrival checked ±1 hour: ✓ meets, ~ below only in TEMPO/PROB, × below, ? not assessed.</p>
+<pre>${esc((w.metar?'METAR '+w.metar.raw:'No METAR')+'\n\n'+(w.taf?'TAF '+w.taf.raw.replace(/ (?=(BECMG|FM\d{6}|PROB\d\d|TEMPO) )/g,'\n  ').replace(/(PROB\d\d)\n  /g,'$1 '):'No TAF'))}</pre>
+<table><thead><tr><th>Approach</th><th>DH/MDH ft</th><th>RVR m</th><th>${land(ad)?'Landing':'Alternate'} needs</th></tr></thead><tbody>${ad.a.map(x=>{const n=need(ad,x),k=ad.id+' '+x.n;return`<tr><td>${x.n}${S.eq.includes(x.t)?'':' (off)'}</td>${[['h',n.dh],['v',n.rv]].map(([f,v])=>`<td><input id="m-${k.replace(/\W/g,'-')}-${f}" type="number" min="0" data-m="${k}" data-f="${f}" value="${v??''}" aria-label="${k} ${f=='h'?'decision height':'RVR'}"></td>`).join('')}<td>${n.c==null||n.v==null?'Not set':n.c+' ft / '+n.v+' m'}</td></tr>`}).join('')}</tbody></table></details>`}).join('');
+const t=AD.map(a=>W[a.id]?.taf?.at).filter(Boolean);$('age').textContent=t.length?`Pasted weather: oldest TAF ${new Date(Math.min(...t)).toISOString().slice(0,10)} ${z(Math.min(...t))}, ${((now-Math.min(...t))/H).toFixed(1)} hours old.`:'No TAF found. Paste one under Update weather.'};
+const F=['plan','gs','cat','bc','bv','ac','av','tw','lt'];
+const fill=()=>{F.forEach(i=>$(i).value=S[i]);$('raw').value=S.raw;$('eq').innerHTML=EQ.map((e,i)=>`<label><input type="checkbox" id="eq${i}" value="${e}" ${S.eq.includes(e)?'checked':''}>${e}</label>`).join('')};
+$('plan').innerHTML='<option value="base">Out and back from EYSA</option><option value="dep">Departing EYSA: take-off alternates</option>'+AD.slice(1).map(a=>`<option value="${a.id}">EYSA to ${a.nm}: destination alternates</option>`).join('')+'<option value="arr">Arriving EYSA: destination alternates</option>';
+{const nw=t=>Math.max(0,...Object.values(parse(t,Date.now())).map(a=>a.metar?.at||0));if(S.raw&&nw(S.raw)<nw(SNAP))S.raw=SNAP}
+fill();let keep=S.eta&&Date.now()-S.etaAt<3*H?S.eta:null;$('eta').value=keep||z(Math.ceil((Date.now()+H/2)/(H/2))*H/2).slice(0,4);
+F.forEach(i=>$(i).addEventListener('input',e=>{S[i]=e.target.value;save();draw()}));
+$('ret').value=S.ret&&Date.now()-S.etaAt<3*H?S.ret:z((etaT()??Date.now())+2*H).slice(0,4);
+$('ret').addEventListener('input',e=>{S.ret=e.target.value;S.etaAt=Date.now();save();draw()});
+$('eta').addEventListener('input',e=>{S.eta=e.target.value;S.etaAt=Date.now();save();draw()});
+$('raw').addEventListener('input',e=>{S.raw=e.target.value;save();draw()});
+$('eq').addEventListener('change',()=>{S.eq=EQ.filter((e,i)=>$('eq'+i).checked);save();draw()});
+$('clr').addEventListener('click',()=>{S.raw=$('raw').value='';save();draw();$('raw').focus()});
+$('rst').addEventListener('click',()=>{S={...DEF,min:{},raw:S.raw,plan:S.plan,eta:S.eta,etaAt:S.etaAt,ret:S.ret,v2:1,gs:S.gs,cat:S.cat};save();fill();draw()});
+$('list').addEventListener('change',e=>{const d=e.target.dataset;if(!d.m)return;const o={...S.min[d.m]};if(e.target.value==='')delete o[d.f];else o[d.f]=+e.target.value;S.min={...S.min,[d.m]:o};save();draw()});
+$('list').addEventListener('toggle',e=>{const k=e.target.dataset.k;if(k)e.target.open?open.add(k):open.delete(k)},true);
+draw();setInterval(()=>{if(!$('list').contains(document.activeElement)||document.activeElement.tagName!='INPUT')draw()},60000);
+}
+</script></body></html>
